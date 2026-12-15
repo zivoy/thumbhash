@@ -28,7 +28,7 @@ const png = try image.toPng(gpa);
 defer gpa.free(png);
 
 // or go straight to something you can put in an <img src>
-const url = try same_hash.toDataUrl(gpa);
+const url = try same_hash.toDataUrl(gpa, arena);
 defer gpa.free(url);
 ```
 
