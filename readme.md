@@ -72,6 +72,23 @@ exe.root_module.addImport("thumbhash", thumbhash.module("root"));
 - The output was tested against the Rust implementation
 - PNGs are not compressed
 
+## Benchmarks
+
+`zig build bench` on a 12th Gen Intel Core i5-1240P with Zig 0.17.1, median time per call in µs
+
+| Image                 | Mode          | Encode | Decode | Data URL |
+| --------------------- | ------------- | -----: | -----: | -------: |
+| square 100x100        | `ReleaseSafe` |  292.9 |   62.0 |     72.3 |
+|                       | `ReleaseFast` |  244.3 |   26.2 |     35.5 |
+| square, alpha 100x100 | `ReleaseSafe` |  291.6 |   68.8 |     79.4 |
+|                       | `ReleaseFast` |  251.3 |   30.6 |     41.1 |
+| book cover 67x100     | `ReleaseSafe` |  173.1 |   41.4 |     48.9 |
+|                       | `ReleaseFast` |  143.5 |   17.0 |     24.0 |
+| small 32x32           | `ReleaseSafe` |   32.8 |   63.3 |     73.1 |
+|                       | `ReleaseFast` |   26.1 |   26.4 |     35.9 |
+
+Data URL includes the decode
+
 ## Development
 
 ```sh
