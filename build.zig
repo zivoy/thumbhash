@@ -4,10 +4,17 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
+    const computed_table = b.option(bool, "decode_table", "Precompute the cosine values used when decoding an image, adds about 30kb (defaults to true)") orelse true;
+    const options = b.addOptions();
+    options.addOption(bool, "precompute_cosine_table", computed_table);
+
     const mod = b.addModule("root", .{
         .root_source_file = b.path("thumbhash.zig"),
         .target = target,
         .optimize = optimize,
+        .imports = &.{
+            .{ .name = "options", .module = options.createModule() },
+        },
     });
 
     const tests = b.addTest(.{

@@ -3,6 +3,8 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const assert = std.debug.assert;
 
+const options = @import("options");
+
 pub const max_hash_len = 25;
 pub const max_base64_len = std.base64.standard.Encoder.calcSize(max_hash_len);
 
@@ -334,15 +336,16 @@ pub fn decodeRGBAHash(gpa: Allocator, hash: Hash) error{OutOfMemory}!Image {
         .portrait => .{ @round(decoded_long_side * ratio), decoded_long_side },
     };
 
-    const decode_cos = comptime blk: {
-        @setEvalBranchQuota(10_000);
-        var tables: [decoded_long_side + 1]CosineTable(decoded_long_side) = undefined;
-        for (1..decoded_long_side + 1) |side| tables[side] = cosineTable(decoded_long_side, side);
-        break :blk tables;
-    };
+    const cos_x, const cos_y = if (!options.precompute_cosine_table) .{ cosineTable(decoded_long_side, width), cosineTable(decoded_long_side, height) } else cos: {
+        const decode_cos = comptime blk: {
+            @setEvalBranchQuota(10_000);
+            var tables: [decoded_long_side + 1]CosineTable(decoded_long_side) = undefined;
+            for (1..decoded_long_side + 1) |side| tables[side] = cosineTable(decoded_long_side, side);
+            break :blk tables;
+        };
 
-    const cos_x = decode_cos[width];
-    const cos_y = decode_cos[height];
+        break :cos .{ decode_cos[width], decode_cos[height] };
+    };
 
     const rgba = try gpa.alloc(u8, width * height * 4);
     errdefer gpa.free(rgba);
