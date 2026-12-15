@@ -1,6 +1,7 @@
 const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
+const assert = std.debug.assert;
 
 pub const max_hash_len = 25;
 pub const max_base64_len = std.base64.standard.Encoder.calcSize(max_hash_len);
@@ -19,19 +20,210 @@ pub const Image = struct {
 
 pub const Hash = struct {
     buf: [max_hash_len]u8,
-    len: u8,
+    len: u8, // 17..max_hash_len
+
+    pub const Header = packed struct(u40) {
+        /// l_dc
+        luma_average: u6,
+        /// p_dc
+        chroma_yb_average: u6,
+        /// q_dc
+        chroma_rg_average: u6,
+        /// l_scale
+        luma_ac_scale: u5,
+        has_alpha: bool,
+
+        /// l_count
+        luma_short_side: u3,
+        /// p_scale
+        chroma_yb_ac_scale: u6,
+        /// q_scale
+        chroma_rg_ac_scale: u6,
+        /// is_landscape
+        orientation: enum(u1) { portrait, landscape },
+    };
+
+    pub const Alpha = packed struct(u8) {
+        average: u4,
+        ac_scale: u4,
+    };
+
+    pub const Prefix = packed union {
+        without_alpha: packed struct(u48) { header: Header, ac_first: u8 },
+        with_alpha: packed struct(u48) { header: Header, alpha: Alpha },
+    };
+
+    pub fn slice(self: *const Hash) []const u8 {
+        return self.buf[0..self.len];
+    }
+    pub fn header(self: *const Hash) Header {
+        return @bitCast(std.mem.readInt(u40, self.buf[0..5], .little));
+    }
+    pub fn prefix(self: *const Hash) Prefix {
+        return @bitCast(std.mem.readInt(u48, self.buf[0..6], .little));
+    }
+    pub fn alpha(self: *const Hash) ?Alpha {
+        const p = self.prefix();
+        if (p.with_alpha.header.has_alpha) return p.with_alpha.alpha;
+        return null;
+    }
+    pub fn acCount(self: *const Hash) usize {
+        const h = self.header();
+        const l_max: usize = if (h.alpha == .alpha) 5 else 7;
+        const lx: usize, const ly: usize = switch (h.orientation) {
+            .landscape => .{ l_max, h.l_short },
+            .portrait => .{ h.l_short, l_max },
+        };
+        const alpha_count = if (h.alpha == .alpha) acCoefficientCount(5, 5) else 0;
+        return acCoefficientCount(@max(3, lx), @max(3, ly)) + 2 * acCoefficientCount(3, 3) + alpha_count;
+    }
+
+    /// AC nibbles in order (L, then P, Q, A), low nibble first
+    pub const AcNibbleReader = struct {
+        bytes: []const u8,
+        count: u32 = 0,
+
+        pub fn next(self: *AcNibbleReader) u4 {
+            const byte = self.bytes[self.count / 2];
+            defer self.count += 1;
+            return @truncate(if (self.count % 2 == 0) byte else byte >> 4);
+        }
+    };
+
+    pub const AcNibbleWriter = struct {
+        bytes: []u8,
+        count: u32 = 0,
+
+        fn push(self: *AcNibbleWriter, value: u4) void {
+            const shift: u3 = if (self.count % 2 == 0) 0 else 4;
+            self.bytes[self.count / 2] |= @as(u8, value) << shift;
+            self.count += 1;
+        }
+
+        fn byteLen(self: AcNibbleWriter) u32 {
+            return (self.count + 1) / 2;
+        }
+    };
+
+    pub fn ac(self: *const Hash) AcNibbleReader {
+        const start: u32 = if (self.header().alpha == .alpha) 6 else 5;
+        return .{ .bytes = self.buf[start..self.len] };
+    }
 };
+
+fn acCoefficientCount(num_x: u32, num_y: u32) u32 {
+    var kept: u32 = 0;
+    for (0..num_y) |cy| {
+        const rows_from_bottom = num_y - @as(u32, @intCast(cy));
+        kept += std.math.divCeil(u32, num_x * rows_from_bottom, num_y) catch unreachable;
+    }
+    const dc_term = 1;
+    return kept - dc_term;
+}
 
 /// Encodes an RGBA image to a ThumbHash. RGB should not be premultiplied by A.
 ///
-/// * `w`: The width of the input image. Must be ≤100px.
-/// * `h`: The height of the input image. Must be ≤100px.
+/// * `width`: The width of the input image. Must be ≤100px.
+/// * `height`: The height of the input image. Must be ≤100px.
 /// * `rgba`: The pixels in the input image, row-by-row. Must have `w*h*4` elements.
-pub fn encodeRGBA(scratch: Allocator, w: u32, h: u32, rgba: []const u8) Error!Hash {
-    _ = scratch; // autofix
-    _ = w; // autofix
-    _ = h; // autofix
-    _ = rgba; // autofix
+pub fn encodeRGBA(scratch: Allocator, width: u32, height: u32, rgba: []const u8) Error!Hash {
+    if (width > 100 or height > 100) return Error.ImageTooLarge;
+    if (width * height * 4 != rgba.len) return Error.BadInput;
+
+    const n_pixels = width * height;
+    assert(rgba.len / 4 == n_pixels);
+
+    var avg_r: f32 = 0;
+    var avg_g: f32 = 0;
+    var avg_b: f32 = 0;
+    var avg_a: f32 = 0;
+    for (0..n_pixels) |i| {
+        const idx = i * 4;
+        const alpha = @as(f32, @floatFromInt(rgba[idx + 3])) / 255;
+
+        avg_r += alpha / 255 * @as(f32, @floatFromInt(rgba[idx + 0]));
+        avg_g += alpha / 255 * @as(f32, @floatFromInt(rgba[idx + 1]));
+        avg_b += alpha / 255 * @as(f32, @floatFromInt(rgba[idx + 2]));
+        avg_a += alpha;
+    }
+    if (avg_a > 0) {
+        avg_r /= avg_a;
+        avg_g /= avg_a;
+        avg_b /= avg_a;
+    }
+
+    const has_alpha: bool = avg_a < @as(f32, @floatFromInt(width * height));
+    const luma_long_side: u32 = if (has_alpha) 5 else 7;
+
+    const long_side: f32 = @floatFromInt(@max(width, height));
+    const luma_num_x: u32 = @max(@as(u32, @round(@as(f32, @floatFromInt(luma_long_side * width)) / long_side)), 1);
+    const luma_num_y: u32 = @max(@as(u32, @round(@as(f32, @floatFromInt(luma_long_side * height)) / long_side)), 1);
+
+    const storage = try scratch.alloc(f32, 4 * n_pixels);
+    defer scratch.free(storage);
+
+    var channel_luma = storage[0..n_pixels];
+    var channel_chroma_yb = storage[n_pixels..][0..n_pixels];
+    var channel_chroma_rg = storage[2 * n_pixels ..][0..n_pixels];
+    var channel_alpha = storage[3 * n_pixels ..][0..n_pixels];
+
+    // Convert the image from RGBA to LPQA (composite atop the average color)
+    for (0..n_pixels) |i| {
+        const idx = i * 4;
+        const alpha = @as(f32, @floatFromInt(rgba[idx + 3])) / 255;
+        const r = avg_r * (1 - alpha) + alpha / 255 * @as(f32, @floatFromInt(rgba[idx + 0]));
+        const g = avg_g * (1 - alpha) + alpha / 255 * @as(f32, @floatFromInt(rgba[idx + 1]));
+        const b = avg_b * (1 - alpha) + alpha / 255 * @as(f32, @floatFromInt(rgba[idx + 2]));
+
+        channel_luma[i] = (r + g + b) / 3;
+        channel_chroma_yb[i] = (r + g) / 2 - b;
+        channel_chroma_rg[i] = (r - g);
+        channel_alpha[i] = alpha;
+    }
+
+    // Encode using the DCT into DC (constant) and normalized AC (varying) terms
+    const cos_x = cosineTable(max_side, width);
+    const cos_y = cosineTable(max_side, height);
+    const encoded_luma = encodeChannel(channel_luma, width, height, @max(3, luma_num_x), @max(3, luma_num_y), &cos_x, &cos_y);
+    const encoded_chroma_yb = encodeChannel(channel_chroma_yb, width, height, 3, 3, &cos_x, &cos_y);
+    const encoded_chroma_rg = encodeChannel(channel_chroma_rg, width, height, 3, 3, &cos_x, &cos_y);
+    const encoded_alpha = if (has_alpha) encodeChannel(channel_alpha, width, height, 3, 3, &cos_x, &cos_y) else null;
+
+    const is_landscape = width > height;
+    const header: Hash.Header = .{
+        .luma_average = quantize(u6, 63.0 * encoded_luma.average),
+        .chroma_yb_average = quantize(u6, 31.5 + 31.5 * encoded_chroma_yb.average),
+        .chroma_rg_average = quantize(u6, 31.5 + 31.5 * encoded_chroma_rg.average),
+        .luma_ac_scale = quantize(u5, 31.0 * encoded_luma.ac_scale),
+        .has_alpha = has_alpha,
+
+        .luma_short_side = @intCast(if (is_landscape) luma_num_y else luma_num_x),
+        .chroma_yb_ac_scale = quantize(u6, 63.0 * encoded_chroma_yb.ac_scale),
+        .chroma_rg_ac_scale = quantize(u6, 63.0 * encoded_chroma_rg.ac_scale),
+        .orientation = if (is_landscape) .landscape else .portrait,
+    };
+
+    var hash: Hash = .{ .buf = @splat(0), .len = 5 };
+    std.mem.writeInt(u40, hash.buf[0..5], @bitCast(header), .little);
+
+    if (encoded_alpha) |channel| {
+        const alpha_byte: Hash.Alpha = .{
+            .average = quantize(u4, 15.0 * channel.average),
+            .ac_scale = quantize(u4, 15.0 * channel.ac_scale),
+        };
+        hash.buf[5] = @bitCast(alpha_byte);
+        hash.len = 6;
+    }
+
+    var writer: Hash.AcNibbleWriter = .{ .bytes = hash.buf[hash.len..] };
+    for ([_]*const EncodedChannel{ &encoded_luma, &encoded_chroma_yb, &encoded_chroma_rg }) |channel| {
+        for (channel.ac[0..channel.ac_len]) |value| writer.push(quantize(u4, 15.0 * value));
+    }
+    if (encoded_alpha) |channel| {
+        for (channel.ac[0..channel.ac_len]) |value| writer.push(quantize(u4, 15.0 * value));
+    }
+    hash.len += @intCast(writer.byteLen());
+    return hash;
 }
 
 /// Decodes a ThumbHash to an RGBA image.
@@ -57,4 +249,82 @@ pub fn averageRGBA(hash: []const u8) Error![4]f32 {
 /// An error will be returned if the input is too short.
 pub fn aspectRatio(hash: []const u8) Error!f32 {
     _ = hash; // autofix
+}
+
+//
+
+/// Frequencies the cosine tables cover: the largest luminance grid side (opaque images).
+const freq_count = 7;
+/// largest input side
+const max_side = 100;
+/// The most AC coefficients any channel has: luminance on a square, opaque image.
+const max_channel_ac = acCoefficientCount(freq_count, freq_count);
+
+fn CosineTable(comptime len: u32) type {
+    return [freq_count][len]f32;
+}
+
+const EncodedChannel = struct {
+    average: f32,
+    ac_scale: f32,
+    ac: [max_channel_ac]f32,
+    ac_len: u8,
+};
+
+fn cosineTable(comptime len: u32, side: u32) CosineTable(len) {
+    var table: CosineTable(len) = undefined;
+    const step: f32 = std.math.pi / @as(f32, @floatFromInt(side));
+    for (0..freq_count) |freq| {
+        const freq_f: f32 = @floatFromInt(freq);
+        for (0..side) |pos| {
+            const center: f32 = @as(f32, @floatFromInt(pos)) + 0.5;
+            table[freq][pos] = @cos(step * freq_f * center);
+        }
+    }
+    return table;
+}
+
+fn quantize(comptime T: type, value: f32) T {
+    return std.math.lossyCast(T, @round(value));
+}
+
+fn encodeChannel(
+    channel: []const f32,
+    width: u32,
+    height: u32,
+    num_x: u32,
+    num_y: u32,
+    cos_x: *const CosineTable(max_side),
+    cos_y: *const CosineTable(max_side),
+) EncodedChannel {
+    var out: EncodedChannel = .{ .average = 0, .ac_scale = 0, .ac = undefined, .ac_len = 0 };
+    const pixel_count: f32 = @floatFromInt(width * height);
+
+    var freq_y: u32 = 0;
+    while (freq_y < num_y) : (freq_y += 1) {
+        var freq_x: u32 = 0;
+        while (freq_x * num_y < num_x * (num_y - freq_y)) : (freq_x += 1) {
+            var coefficient: f32 = 0;
+            for (0..height) |y| {
+                const cos_row = cos_y[freq_y][y];
+                for (0..width) |x| {
+                    coefficient += channel[x + y * width] * cos_x[freq_x][x] * cos_row;
+                }
+            }
+            coefficient /= pixel_count;
+
+            if (freq_x == 0 and freq_y == 0) {
+                out.average = coefficient;
+            } else {
+                out.ac[out.ac_len] = coefficient;
+                out.ac_len += 1;
+                out.ac_scale = @max(out.ac_scale, @abs(coefficient));
+            }
+        }
+    }
+
+    if (out.ac_scale > 0) {
+        for (out.ac[0..out.ac_len]) |*value| value.* = 0.5 + 0.5 / out.ac_scale * value.*;
+    }
+    return out;
 }
