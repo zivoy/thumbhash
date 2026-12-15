@@ -20,4 +20,27 @@ pub fn build(b: *std.Build) void {
     });
     const test_step = b.step("test", "Run tests");
     test_step.dependOn(&b.addRunArtifact(tests).step);
+
+    const bench_step = b.step("bench", "Run benchmarks");
+    var previous: ?*std.Build.Step = null;
+    for ([_]std.builtin.OptimizeMode{ .ReleaseSafe, .ReleaseFast }) |mode| {
+        const bench = b.addExecutable(.{
+            .name = b.fmt("bench-{s}", .{@tagName(mode)}),
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("thumbhash.bench.zig"),
+                .target = target,
+                .optimize = mode,
+                .imports = &.{.{
+                    .name = "thumbhash",
+                    .module = b.createModule(.{ .root_source_file = b.path("thumbhash.zig"), .target = target, .optimize = mode }),
+                }},
+            }),
+        });
+        const run_bench = b.addRunArtifact(bench);
+        run_bench.has_side_effects = true; // never cached
+        // One at a time, so they don't slow each other down
+        if (previous) |step| run_bench.step.dependOn(step);
+        previous = &run_bench.step;
+        bench_step.dependOn(&run_bench.step);
+    }
 }
