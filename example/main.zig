@@ -13,9 +13,15 @@ pub fn main(init: std.process.Init) !void {
 
     const hash = try thumbhash.encodeRGBA(allocator, image.width, image.height, image.data);
 
+    var base64_buf: [thumbhash.max_base64_len]u8 = undefined;
+    const base64_hash = hash.toBase64(&base64_buf);
+
+    std.debug.print("{x}\n{s}\n", .{ hash.slice(), base64_hash });
+
     //
 
-    var decoded = try thumbhash.decodeRGBAHash(allocator, hash);
+    const d_hash = try thumbhash.Hash.fromBase64(base64_hash);
+    var decoded = try thumbhash.decodeRGBAHash(allocator, d_hash);
     defer decoded.deinit(allocator);
 
     const placeholder: zstbi.Image = .{
@@ -28,9 +34,4 @@ pub fn main(init: std.process.Init) !void {
         .is_hdr = false,
     };
     try placeholder.writeToFile("output.png", .png);
-
-    var base64_buf: [thumbhash.max_base64_len]u8 = undefined;
-    const base64 = hash.toBase64(&base64_buf);
-
-    std.debug.print("{x}\n{s}\n", .{ hash.slice(), base64 });
 }
