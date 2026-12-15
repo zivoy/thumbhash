@@ -24,9 +24,9 @@ pub const Image = struct {
     }
 
     /// PNG data URL, for an `<img src>`
-    pub fn toDataUrl(self: *const Image, gpa: Allocator) Error![]const u8 {
-        const png = try self.toPng(gpa);
-        defer gpa.free(png);
+    pub fn toDataUrl(self: *const Image, gpa: Allocator, scratch: Allocator) Error![]const u8 {
+        const png = try self.toPng(scratch);
+        defer scratch.free(png);
 
         const prefix = "data:image/png;base64,";
         const encoder = std.base64.standard.Encoder;
@@ -103,10 +103,10 @@ pub const Hash = struct {
     }
 
     /// Decodes to a PNG data URL, for an `<img src>`
-    pub fn toDataUrl(self: *const Hash, gpa: Allocator) Error![]const u8 {
-        var image = try decodeRGBAHash(gpa, self.*);
-        defer image.deinit(gpa);
-        return image.toDataUrl(gpa);
+    pub fn toDataUrl(self: *const Hash, gpa: Allocator, scratch: Allocator) Error![]const u8 {
+        var image = try decodeRGBAHash(scratch, self.*);
+        defer image.deinit(scratch);
+        return image.toDataUrl(gpa, scratch);
     }
 
     /// Luma frequencies in x and y, before the minimum of 3. Their ratio is the aspect ratio.
@@ -616,7 +616,7 @@ fn fuzzHash(_: void, smith: *std.testing.Smith) !void {
     const bytes = buf[0..smith.slice(&buf)];
     const hash = Hash.fromSlice(bytes) catch |err| return std.testing.expectEqual(Error.BadHash, err);
 
-    const url = try hash.toDataUrl(gpa);
+    const url = try hash.toDataUrl(gpa, gpa);
     gpa.free(url);
     for (averageRGBAHash(hash)) |channel| try std.testing.expect(channel >= 0 and channel <= 1);
     const ratio = aspectRatioHash(hash);
@@ -644,6 +644,6 @@ fn fuzzImage(_: void, smith: *std.testing.Smith) !void {
 
     const hash = try encodeRGBA(gpa, width, height, @ptrCast(pixels));
     _ = try Hash.fromSlice(hash.slice());
-    const url = try hash.toDataUrl(gpa);
+    const url = try hash.toDataUrl(gpa, gpa);
     gpa.free(url);
 }

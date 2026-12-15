@@ -166,7 +166,7 @@ test "base64 round trips, with or without padding" {
 test "toDataUrl" {
     const gpa = testing.allocator;
     const hash = try expectedHash(fixtures[2]);
-    const url = try hash.toDataUrl(gpa);
+    const url = try hash.toDataUrl(gpa, gpa);
     defer gpa.free(url);
 
     try testing.expectStringStartsWith(url, "data:image/png;base64,");
@@ -177,7 +177,7 @@ test "toDataUrl" {
 fn hashToEverything(gpa: Allocator, hash: thumbhash.Hash) !void {
     var image = try thumbhash.decodeRGBAHash(gpa, hash);
     defer image.deinit(gpa);
-    const url = try image.toDataUrl(gpa);
+    const url = try image.toDataUrl(gpa, gpa);
     defer gpa.free(url);
 }
 

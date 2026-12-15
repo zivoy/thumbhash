@@ -28,7 +28,7 @@ pub fn main(init: std.process.Init) !void {
     defer allocator.free(png);
     try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = "output.png", .data = png });
 
-    const data_url = try d_hash.toDataUrl(allocator);
+    const data_url = try d_hash.toDataUrl(allocator, allocator);
     defer allocator.free(data_url);
 
     std.debug.print("\n{s}\n", .{data_url});
