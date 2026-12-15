@@ -8,8 +8,8 @@ pub const max_base64_len = std.base64.standard.Encoder.calcSize(max_hash_len);
 
 pub const Error = error{ ImageTooLarge, BadInput, BadHash, OutOfMemory };
 pub const Image = struct {
-    w: u32,
-    h: u32,
+    width: u32,
+    height: u32,
     rgba: []u8,
 
     pub fn deinit(self: *Image, gpa: Allocator) void {
@@ -322,7 +322,7 @@ pub fn decodeRGBAHash(gpa: Allocator, hash: Hash) error{OutOfMemory}!Image {
             }
         }
     }
-    return .{ .w = width, .h = height, .rgba = rgba };
+    return .{ .width = width, .height = height, .rgba = rgba };
 }
 
 /// Extracts the average color from a ThumbHash.
