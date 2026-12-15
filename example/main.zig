@@ -29,9 +29,8 @@ pub fn main(init: std.process.Init) !void {
     };
     try placeholder.writeToFile("output.png", .png);
 
-    const base64_buf = try allocator.alloc(u8, thumbhash.max_base64_len);
-    defer allocator.free(base64_buf);
-    const base64 = std.base64.standard.Encoder.encode(base64_buf, hash.slice());
+    var base64_buf: [thumbhash.max_base64_len]u8 = undefined;
+    const base64 = hash.toBase64(&base64_buf);
 
     std.debug.print("{x}\n{s}\n", .{ hash.slice(), base64 });
 }

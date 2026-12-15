@@ -68,6 +68,21 @@ pub const Hash = struct {
         return null;
     }
 
+    pub fn toBase64(self: *const Hash, out: *[max_base64_len]u8) []const u8 {
+        return std.base64.standard.Encoder.encode(out, self.slice());
+    }
+
+    pub fn fromBase64(text: []const u8) Error!Hash {
+        const decoder = std.base64.standard_no_pad.Decoder;
+        const unpadded = std.mem.trimEnd(u8, text, "=");
+        const len = decoder.calcSizeForSlice(unpadded) catch return Error.BadHash;
+        if (len > max_hash_len) return Error.BadHash;
+
+        var bytes: [max_hash_len]u8 = undefined;
+        decoder.decode(bytes[0..len], unpadded) catch return Error.BadHash;
+        return fromSlice(bytes[0..len]);
+    }
+
     /// Luma frequencies in x and y, before the minimum of 3. Their ratio is the aspect ratio.
     fn lumaSize(self: *const Hash) [2]u32 {
         const head = self.header();
@@ -357,6 +372,8 @@ pub fn aspectRatioHash(hash: Hash) f32 {
     return @as(f32, @floatFromInt(num_x)) / @as(f32, @floatFromInt(num_y));
 }
 
+//
+
 // Your math, shared with the decoder
 fn lpqToRGB(luma: f32, chroma_yb: f32, chroma_rg: f32) [3]f32 {
     const b = luma - 2.0 / 3.0 * chroma_yb;
@@ -364,7 +381,6 @@ fn lpqToRGB(luma: f32, chroma_yb: f32, chroma_rg: f32) [3]f32 {
     const g = r - chroma_rg;
     return .{ std.math.clamp(r, 0, 1), std.math.clamp(g, 0, 1), std.math.clamp(b, 0, 1) };
 }
-//
 
 /// Frequencies the cosine tables cover: the largest luminance grid side (opaque images).
 const freq_count = 7;
