@@ -191,15 +191,15 @@ pub fn encodeRGBA(scratch: Allocator, width: u32, height: u32, rgba: []const u8)
 
     const is_landscape = width > height;
     const header: Hash.Header = .{
-        .luma_average = quantize(u6, 63.0 * encoded_luma.average),
-        .chroma_yb_average = quantize(u6, 31.5 + 31.5 * encoded_chroma_yb.average),
-        .chroma_rg_average = quantize(u6, 31.5 + 31.5 * encoded_chroma_rg.average),
-        .luma_ac_scale = quantize(u5, 31.0 * encoded_luma.ac_scale),
+        .luma_average = quantizer_luma_average.write(encoded_luma.average),
+        .chroma_yb_average = quantizer_chroma_average.write(encoded_chroma_yb.average),
+        .chroma_rg_average = quantizer_chroma_average.write(encoded_chroma_rg.average),
+        .luma_ac_scale = quantizer_luma_ac_scale.write(encoded_luma.ac_scale),
         .has_alpha = has_alpha,
 
         .luma_short_side = @intCast(if (is_landscape) luma_num_y else luma_num_x),
-        .chroma_yb_ac_scale = quantize(u6, 63.0 * encoded_chroma_yb.ac_scale),
-        .chroma_rg_ac_scale = quantize(u6, 63.0 * encoded_chroma_rg.ac_scale),
+        .chroma_yb_ac_scale = quantizer_chroma_ac_scale.write(encoded_chroma_yb.ac_scale),
+        .chroma_rg_ac_scale = quantizer_chroma_ac_scale.write(encoded_chroma_rg.ac_scale),
         .orientation = if (is_landscape) .landscape else .portrait,
     };
 
@@ -208,8 +208,8 @@ pub fn encodeRGBA(scratch: Allocator, width: u32, height: u32, rgba: []const u8)
 
     if (encoded_alpha) |channel| {
         const alpha_byte: Hash.Alpha = .{
-            .average = quantize(u4, 15.0 * channel.average),
-            .ac_scale = quantize(u4, 15.0 * channel.ac_scale),
+            .average = quantizer_alpha.write(channel.average),
+            .ac_scale = quantizer_alpha.write(channel.ac_scale),
         };
         hash.buf[5] = @bitCast(alpha_byte);
         hash.len = 6;
@@ -217,10 +217,10 @@ pub fn encodeRGBA(scratch: Allocator, width: u32, height: u32, rgba: []const u8)
 
     var writer: Hash.AcNibbleWriter = .{ .bytes = hash.buf[hash.len..] };
     for ([_]*const EncodedChannel{ &encoded_luma, &encoded_chroma_yb, &encoded_chroma_rg }) |channel| {
-        for (channel.ac[0..channel.ac_len]) |value| writer.push(quantize(u4, 15.0 * value));
+        for (channel.ac[0..channel.ac_len]) |value| writer.push(quantizer_ac.write(value));
     }
     if (encoded_alpha) |channel| {
-        for (channel.ac[0..channel.ac_len]) |value| writer.push(quantize(u4, 15.0 * value));
+        for (channel.ac[0..channel.ac_len]) |value| writer.push(quantizer_ac.write(value));
     }
     hash.len += @intCast(writer.byteLen());
     return hash;
@@ -284,10 +284,6 @@ fn cosineTable(comptime len: u32, side: u32) CosineTable(len) {
     return table;
 }
 
-fn quantize(comptime T: type, value: f32) T {
-    return std.math.lossyCast(T, @round(value));
-}
-
 fn encodeChannel(
     channel: []const f32,
     width: u32,
@@ -328,3 +324,28 @@ fn encodeChannel(
     }
     return out;
 }
+
+fn Quantizer(comptime T: type, comptime factor: f32, comptime offset: f32) type {
+    return struct {
+        fn write(value: f32) T {
+            return std.math.lossyCast(T, @round(offset + factor * value));
+        }
+        fn read(stored: T) f32 {
+            return @as(f32, @floatFromInt(stored)) / factor - offset / factor;
+        }
+    };
+}
+
+/// 0..1
+const quantizer_luma_average = Quantizer(@FieldType(Hash.Header, "luma_average"), 63, 0);
+/// -1..1, both chroma channels
+const quantizer_chroma_average = Quantizer(@FieldType(Hash.Header, "chroma_yb_average"), 31.5, 31.5);
+/// 0..1
+const quantizer_luma_ac_scale = Quantizer(@FieldType(Hash.Header, "luma_ac_scale"), 31, 0);
+/// 0..1, both chroma channels
+const quantizer_chroma_ac_scale = Quantizer(@FieldType(Hash.Header, "chroma_yb_ac_scale"), 63, 0);
+/// 0..1, the alpha byte's average and AC scale
+const quantizer_alpha = Quantizer(@FieldType(Hash.Alpha, "average"), 15, 0);
+/// 0..1, each AC value after encodeChannel's normalisation
+const quantizer_ac = Quantizer(u4, 15, 0);
+
