@@ -72,6 +72,14 @@ exe.root_module.addImport("thumbhash", thumbhash.module("root"));
 - The output was tested against the Rust implementation
 - PNGs are not compressed
 
+## Development
+
+```sh
+zig build test
+zig build bench
+zig build test --fuzz=100K --release=safe # fuzzing doesn't work in debug builds
+```
+
 # Contributing
 
 Just make a pr
