@@ -290,8 +290,15 @@ pub fn decodeRGBA(gpa: Allocator, bytes: []const u8) Error!Image {
         .portrait => .{ @round(decoded_long_side * ratio), decoded_long_side },
     };
 
-    const cos_x = cosineTable(decoded_long_side, width);
-    const cos_y = cosineTable(decoded_long_side, height);
+    const decode_cos = comptime blk: {
+        @setEvalBranchQuota(10_000);
+        var tables: [decoded_long_side + 1]CosineTable(decoded_long_side) = undefined;
+        for (1..decoded_long_side + 1) |side| tables[side] = cosineTable(decoded_long_side, side);
+        break :blk tables;
+    };
+
+    const cos_x = decode_cos[width];
+    const cos_y = decode_cos[height];
 
     const rgba = try gpa.alloc(u8, width * height * 4);
     errdefer gpa.free(rgba);
