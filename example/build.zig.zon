@@ -1,0 +1,20 @@
+.{
+    .name = .thumbhash_example,
+
+    .version = "0.0.0",
+    .fingerprint = 0xce15152bd5a0b18b,
+
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .thumbhash = .{ .path = "../" },
+        .zstbi = .{
+            .url = "git+https://github.com/zig-gamedev/zstbi#6b9bea1fd13eb7c8299f23605b4c6b04fccd9aa7",
+            .hash = "zstbi-0.11.0-dev-L0Ea_wGXBwCvXIzUWRNZe-6FpofI_nz4uAOQ4O0Fuxko",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "main.zig",
+    },
+}
