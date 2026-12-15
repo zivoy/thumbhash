@@ -248,9 +248,70 @@ pub fn encodeRGBA(scratch: Allocator, width: u32, height: u32, rgba: []const u8)
 /// RGB not premultiplied by A. Returns the width, height, and pixels of
 /// the rendered placeholder image. An error will be returned if the input is
 /// too short.
-pub fn decodeRGBA(gpa: Allocator, hash: []const u8) Error!Image {
-    _ = gpa; // autofix
-    _ = hash; // autofix
+pub fn decodeRGBA(gpa: Allocator, bytes: []const u8) Error!Image {
+    const hash = try Hash.fromSlice(bytes);
+    const header = hash.header();
+    const num_x, const num_y = hash.lumaSize();
+
+    // Must stay in the order they were written: L, P, Q, A
+    var reader = hash.ac();
+    const luma = decodeChannel(
+        &reader,
+        quantizer_luma_average.read(header.luma_average),
+        quantizer_luma_ac_scale.read(header.luma_ac_scale),
+        @max(3, num_x),
+        @max(3, num_y),
+    );
+    const chroma_yb = decodeChannel(
+        &reader,
+        quantizer_chroma_average.read(header.chroma_yb_average),
+        quantizer_chroma_ac_scale.read(header.chroma_yb_ac_scale) * saturation_boost,
+        3,
+        3,
+    );
+    const chroma_rg = decodeChannel(
+        &reader,
+        quantizer_chroma_average.read(header.chroma_rg_average),
+        quantizer_chroma_ac_scale.read(header.chroma_rg_ac_scale) * saturation_boost,
+        3,
+        3,
+    );
+    const alpha: ?DecodedChannel = if (hash.alpha()) |stored| decodeChannel(
+        &reader,
+        quantizer_alpha.read(stored.average),
+        quantizer_alpha.read(stored.ac_scale),
+        5,
+        5,
+    ) else null;
+
+    const ratio = @as(f32, @floatFromInt(num_x)) / @as(f32, @floatFromInt(num_y)); // aspectRatio(bytes);
+    const width: u32, const height: u32 = switch (header.orientation) {
+        .landscape => .{ decoded_long_side, @round(decoded_long_side / ratio) },
+        .portrait => .{ @round(decoded_long_side * ratio), decoded_long_side },
+    };
+
+    const cos_x = cosineTable(decoded_long_side, width);
+    const cos_y = cosineTable(decoded_long_side, height);
+
+    const rgba = try gpa.alloc(u8, width * height * 4);
+    errdefer gpa.free(rgba);
+
+    for (0..height) |y| {
+        for (0..width) |x| {
+            const r, const g, const b = lpqToRGB(
+                luma.at(x, y, &cos_x, &cos_y),
+                chroma_yb.at(x, y, &cos_x, &cos_y),
+                chroma_rg.at(x, y, &cos_x, &cos_y),
+            );
+            const a = if (alpha) |channel| channel.at(x, y, &cos_x, &cos_y) else 1;
+
+            const idx = (x + y * width) * 4;
+            for (rgba[idx..][0..4], [4]f32{ r, g, b, a }) |*out, value| {
+                out.* = @trunc(std.math.clamp(value, 0, 1) * 255);
+            }
+        }
+    }
+    return .{ .w = width, .h = height, .rgba = rgba };
 }
 
 /// Extracts the average color from a ThumbHash.
@@ -294,6 +355,10 @@ const freq_count = 7;
 const max_side = 100;
 /// The most AC coefficients any channel has: luminance on a square, opaque image.
 const max_channel_ac = acCoefficientCount(freq_count, freq_count);
+/// Longest side of a decoded image
+const decoded_long_side = 32;
+/// Makes up for saturation lost to quantization
+const saturation_boost = 1.25;
 
 fn CosineTable(comptime len: u32) type {
     return [freq_count][len]f32;
@@ -356,6 +421,43 @@ fn encodeChannel(
 
     if (out.ac_scale > 0) {
         for (out.ac[0..out.ac_len]) |*value| value.* = 0.5 + 0.5 / out.ac_scale * value.*;
+    }
+    return out;
+}
+
+const DecodedChannel = struct {
+    average: f32,
+    ac: [max_channel_ac]f32,
+    num_x: u32,
+    num_y: u32,
+
+    /// The channel's value at one pixel
+    fn at(
+        self: *const DecodedChannel,
+        x: usize,
+        y: usize,
+        cos_x: *const CosineTable(decoded_long_side),
+        cos_y: *const CosineTable(decoded_long_side),
+    ) f32 {
+        var value = self.average;
+        var ac_index: u32 = 0;
+        var freq_y: u32 = 0;
+        while (freq_y < self.num_y) : (freq_y += 1) {
+            const cos_row = cos_y[freq_y][y] * 2;
+            var freq_x: u32 = if (freq_y == 0) 1 else 0; // 0,0 is the average
+            while (freq_x * self.num_y < self.num_x * (self.num_y - freq_y)) : (freq_x += 1) {
+                value += self.ac[ac_index] * cos_x[freq_x][x] * cos_row;
+                ac_index += 1;
+            }
+        }
+        return value;
+    }
+};
+
+fn decodeChannel(reader: *Hash.AcNibbleReader, average: f32, ac_scale: f32, num_x: u32, num_y: u32) DecodedChannel {
+    var out: DecodedChannel = .{ .average = average, .ac = undefined, .num_x = num_x, .num_y = num_y };
+    for (out.ac[0..acCoefficientCount(num_x, num_y)]) |*value| {
+        value.* = (2 * quantizer_ac.read(reader.next()) - 1) * ac_scale;
     }
     return out;
 }
