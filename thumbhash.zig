@@ -67,15 +67,32 @@ pub const Hash = struct {
         if (p.with_alpha.header.has_alpha) return p.with_alpha.alpha;
         return null;
     }
-    pub fn acCount(self: *const Hash) usize {
-        const h = self.header();
-        const l_max: usize = if (h.alpha == .alpha) 5 else 7;
-        const lx: usize, const ly: usize = switch (h.orientation) {
-            .landscape => .{ l_max, h.l_short },
-            .portrait => .{ h.l_short, l_max },
+
+    /// Luma frequencies in x and y, before the minimum of 3. Their ratio is the aspect ratio.
+    fn lumaSize(self: *const Hash) [2]u32 {
+        const head = self.header();
+        const long_side: u32 = if (head.has_alpha) 5 else 7;
+        return switch (head.orientation) {
+            .landscape => .{ long_side, head.luma_short_side },
+            .portrait => .{ head.luma_short_side, long_side },
         };
-        const alpha_count = if (h.alpha == .alpha) acCoefficientCount(5, 5) else 0;
-        return acCoefficientCount(@max(3, lx), @max(3, ly)) + 2 * acCoefficientCount(3, 3) + alpha_count;
+    }
+    pub fn acCount(self: *const Hash) u32 {
+        const num_x, const num_y = self.lumaSize();
+        const alpha_count = if (self.header().has_alpha) acCoefficientCount(5, 5) else 0;
+        return acCoefficientCount(@max(3, num_x), @max(3, num_y)) + 2 * acCoefficientCount(3, 3) + alpha_count;
+    }
+
+    pub fn fromSlice(bytes: []const u8) Error!Hash {
+        if (bytes.len < 6 or bytes.len > max_hash_len) return Error.BadHash;
+        var hash: Hash = .{ .buf = @splat(0), .len = @intCast(bytes.len) };
+        @memcpy(hash.buf[0..bytes.len], bytes);
+
+        const head = hash.header();
+        if (head.luma_short_side == 0) return Error.BadHash;
+        const ac_start: u32 = if (head.has_alpha) 6 else 5;
+        if (bytes.len != ac_start + (hash.acCount() + 1) / 2) return Error.BadHash;
+        return hash;
     }
 
     /// AC nibbles in order (L, then P, Q, A), low nibble first
@@ -106,7 +123,7 @@ pub const Hash = struct {
     };
 
     pub fn ac(self: *const Hash) AcNibbleReader {
-        const start: u32 = if (self.header().alpha == .alpha) 6 else 5;
+        const start: u32 = if (self.header().has_alpha) 6 else 5;
         return .{ .bytes = self.buf[start..self.len] };
     }
 };
@@ -228,7 +245,7 @@ pub fn encodeRGBA(scratch: Allocator, width: u32, height: u32, rgba: []const u8)
 
 /// Decodes a ThumbHash to an RGBA image.
 ///
-/// RGB is not be premultiplied by A. Returns the width, height, and pixels of
+/// RGB not premultiplied by A. Returns the width, height, and pixels of
 /// the rendered placeholder image. An error will be returned if the input is
 /// too short.
 pub fn decodeRGBA(gpa: Allocator, hash: []const u8) Error!Image {
@@ -238,19 +255,37 @@ pub fn decodeRGBA(gpa: Allocator, hash: []const u8) Error!Image {
 
 /// Extracts the average color from a ThumbHash.
 ///
-/// Returns the RGBA values where each value ranges from 0 to 1. RGB is not be
-/// premultiplied by A. An error will be returned if the input is too short.
-pub fn averageRGBA(hash: []const u8) Error![4]f32 {
-    _ = hash; // autofix
+/// Returns the RGBA values where each value ranges from 0 to 1. RGB not premultiplied by A.
+/// An error will be returned if the input is too short.
+pub fn averageRGBA(bytes: []const u8) Error![4]f32 {
+    const hash = try Hash.fromSlice(bytes);
+    const header = hash.header();
+
+    const r, const g, const b = lpqToRGB(
+        quantizer_luma_average.read(header.luma_average),
+        quantizer_chroma_average.read(header.chroma_yb_average),
+        quantizer_chroma_average.read(header.chroma_rg_average),
+    );
+    const alpha: f32 = if (hash.alpha()) |stored| quantizer_alpha.read(stored.average) else 1;
+    return .{ r, g, b, alpha };
 }
 
 /// Extracts the approximate aspect ratio of the original image.
 ///
 /// An error will be returned if the input is too short.
-pub fn aspectRatio(hash: []const u8) Error!f32 {
-    _ = hash; // autofix
+pub fn aspectRatio(bytes: []const u8) Error!f32 {
+    const hash = try Hash.fromSlice(bytes);
+    const num_x, const num_y = hash.lumaSize();
+    return @as(f32, @floatFromInt(num_x)) / @as(f32, @floatFromInt(num_y));
 }
 
+// Your math, shared with the decoder
+fn lpqToRGB(luma: f32, chroma_yb: f32, chroma_rg: f32) [3]f32 {
+    const b = luma - 2.0 / 3.0 * chroma_yb;
+    const r = (3 * luma - b + chroma_rg) / 2;
+    const g = r - chroma_rg;
+    return .{ std.math.clamp(r, 0, 1), std.math.clamp(g, 0, 1), std.math.clamp(b, 0, 1) };
+}
 //
 
 /// Frequencies the cosine tables cover: the largest luminance grid side (opaque images).
@@ -348,4 +383,3 @@ const quantizer_chroma_ac_scale = Quantizer(@FieldType(Hash.Header, "chroma_yb_a
 const quantizer_alpha = Quantizer(@FieldType(Hash.Alpha, "average"), 15, 0);
 /// 0..1, each AC value after encodeChannel's normalisation
 const quantizer_ac = Quantizer(u4, 15, 0);
-
