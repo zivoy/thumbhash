@@ -60,7 +60,7 @@ fn encode(gpa: Allocator, image: Image, rgba: []const u8) !thumbhash.Hash {
 }
 
 fn toDataUrl(gpa: Allocator, hash: thumbhash.Hash) ![]const u8 {
-    return hash.toDataUrl(gpa);
+    return hash.toDataUrl(gpa, gpa);
 }
 
 /// Median nanoseconds per call
