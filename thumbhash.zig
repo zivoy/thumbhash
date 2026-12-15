@@ -250,6 +250,10 @@ pub fn encodeRGBA(scratch: Allocator, width: u32, height: u32, rgba: []const u8)
 /// too short.
 pub fn decodeRGBA(gpa: Allocator, bytes: []const u8) Error!Image {
     const hash = try Hash.fromSlice(bytes);
+    return decodeRGBAHash(gpa, hash);
+}
+
+pub fn decodeRGBAHash(gpa: Allocator, hash: Hash) error{OutOfMemory}!Image {
     const header = hash.header();
     const num_x, const num_y = hash.lumaSize();
 
@@ -284,7 +288,7 @@ pub fn decodeRGBA(gpa: Allocator, bytes: []const u8) Error!Image {
         5,
     ) else null;
 
-    const ratio = @as(f32, @floatFromInt(num_x)) / @as(f32, @floatFromInt(num_y)); // aspectRatio(bytes);
+    const ratio = aspectRatioHash(hash);
     const width: u32, const height: u32 = switch (header.orientation) {
         .landscape => .{ decoded_long_side, @round(decoded_long_side / ratio) },
         .portrait => .{ @round(decoded_long_side * ratio), decoded_long_side },
@@ -327,6 +331,9 @@ pub fn decodeRGBA(gpa: Allocator, bytes: []const u8) Error!Image {
 /// An error will be returned if the input is too short.
 pub fn averageRGBA(bytes: []const u8) Error![4]f32 {
     const hash = try Hash.fromSlice(bytes);
+    return averageRGBAHash(hash);
+}
+pub fn averageRGBAHash(hash: Hash) [4]f32 {
     const header = hash.header();
 
     const r, const g, const b = lpqToRGB(
@@ -343,6 +350,9 @@ pub fn averageRGBA(bytes: []const u8) Error![4]f32 {
 /// An error will be returned if the input is too short.
 pub fn aspectRatio(bytes: []const u8) Error!f32 {
     const hash = try Hash.fromSlice(bytes);
+    return aspectRatioHash(hash);
+}
+pub fn aspectRatioHash(hash: Hash) f32 {
     const num_x, const num_y = hash.lumaSize();
     return @as(f32, @floatFromInt(num_x)) / @as(f32, @floatFromInt(num_y));
 }
