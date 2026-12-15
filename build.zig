@@ -8,7 +8,7 @@ pub fn build(b: *std.Build) void {
     const options = b.addOptions();
     options.addOption(bool, "precompute_cosine_table", computed_table);
 
-    const mod = b.addModule("root", .{
+    _ = b.addModule("root", .{
         .root_source_file = b.path("thumbhash.zig"),
         .target = target,
         .optimize = optimize,
@@ -22,7 +22,7 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path("thumbhash.test.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &.{.{ .name = "thumbhash", .module = mod }},
+            .imports = &.{.{ .name = "options", .module = options.createModule() }},
         }),
     });
     const test_step = b.step("test", "Run tests");

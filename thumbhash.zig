@@ -602,3 +602,48 @@ fn endChunk(out: *Io.Writer, start: usize) Io.Writer.Error!void {
     std.mem.writeInt(u32, chunk[0..4], @intCast(chunk.len - 8), .big);
     try out.writeInt(u32, std.hash.Crc32.hash(chunk[4..]), .big);
 }
+
+// Fuzzing. `zig build test` runs each of these once. To keep going: zig build test --fuzz --release=safe
+
+test "fuzz hashes" {
+    try std.testing.fuzz({}, fuzzHash, .{});
+}
+
+/// Hashes can come from anywhere, so any bytes have to either be rejected or decode safely.
+fn fuzzHash(_: void, smith: *std.testing.Smith) !void {
+    const gpa = std.testing.allocator;
+    var buf: [max_hash_len + 5]u8 = undefined;
+    const bytes = buf[0..smith.slice(&buf)];
+    const hash = Hash.fromSlice(bytes) catch |err| return std.testing.expectEqual(Error.BadHash, err);
+
+    const url = try hash.toDataUrl(gpa);
+    gpa.free(url);
+    for (averageRGBAHash(hash)) |channel| try std.testing.expect(channel >= 0 and channel <= 1);
+    const ratio = aspectRatioHash(hash);
+    try std.testing.expect(ratio >= 1.0 / 7.0 and ratio <= 7);
+}
+
+test "fuzz images" {
+    try std.testing.fuzz({}, fuzzImage, .{});
+}
+
+/// Every valid image has to give a hash that we accept ourselves.
+fn fuzzImage(_: void, smith: *std.testing.Smith) !void {
+    const gpa = std.testing.allocator;
+    const width = smith.valueRangeAtMost(u32, 1, 100);
+    const height = smith.valueRangeAtMost(u32, 1, 100);
+
+    // A few pixels repeated, since fuzzing all 10,000 would be slow
+    var tile: [16][4]u8 = undefined;
+    smith.bytes(@ptrCast(&tile));
+    const tile_len = smith.valueRangeAtMost(u32, 1, tile.len);
+
+    const pixels = try gpa.alloc([4]u8, width * height);
+    defer gpa.free(pixels);
+    for (pixels, 0..) |*pixel, i| pixel.* = tile[i % tile_len];
+
+    const hash = try encodeRGBA(gpa, width, height, @ptrCast(pixels));
+    _ = try Hash.fromSlice(hash.slice());
+    const url = try hash.toDataUrl(gpa);
+    gpa.free(url);
+}
