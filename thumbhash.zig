@@ -184,6 +184,7 @@ fn acCoefficientCount(num_x: u32, num_y: u32) u32 {
 /// * `rgba`: The pixels in the input image, row-by-row. Must have `w*h*4` elements.
 pub fn encodeRGBA(scratch: Allocator, width: u32, height: u32, rgba: []const u8) Error!Hash {
     if (width > 100 or height > 100) return Error.ImageTooLarge;
+    if (width == 0 or height == 0) return Error.BadInput;
     if (width * height * 4 != rgba.len) return Error.BadInput;
 
     const n_pixels = width * height;
