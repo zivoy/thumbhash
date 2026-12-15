@@ -22,7 +22,7 @@ pub fn main(init: std.process.Init) !void {
     var fixed: std.heap.FixedBufferAllocator = .init(try arena.alloc(u8, 1 << 20));
 
     var cpu_buffer: [4096]u8 = undefined;
-    std.debug.print("\n{t}, {s}\n{s:<24}{s:>12}{s:>12}{s:>12}\n", .{ builtin.mode, cpuName(init.io, &cpu_buffer), "", "encode", "decode", "data URL" });
+    std.debug.print("\nRelease: {t}, {s}\n{s:<24}{s:>12}{s:>12}{s:>12}\n", .{ builtin.mode, cpuName(init.io, &cpu_buffer), "", "encode", "decode", "data URL" });
     for (images) |image| {
         const rgba = try noisyGradient(arena, image);
         const hash = try thumbhash.encodeRGBA(arena, image.width, image.height, rgba);
@@ -33,7 +33,9 @@ pub fn main(init: std.process.Init) !void {
             try measure(init.io, &fixed, encode, .{ image, rgba }),
             try measure(init.io, &fixed, thumbhash.decodeRGBAHash, .{hash}),
             try measure(init.io, &fixed, toDataUrl, .{hash}),
-        }) |ns| std.debug.print("{d:>9.1} us", .{@as(f64, @floatFromInt(ns)) / std.time.ns_per_us});
+        }) |ns| {
+            std.debug.print("{s:>12}", .{try std.mem.print(&label, "{f}", .{Io.Duration.fromNanoseconds(ns)})});
+        }
         std.debug.print("\n", .{});
     }
 }
