@@ -156,8 +156,8 @@ pub fn encodeRGBA(scratch: Allocator, width: u32, height: u32, rgba: []const u8)
     const luma_long_side: u32 = if (has_alpha) 5 else 7;
 
     const long_side: f32 = @floatFromInt(@max(width, height));
-    const luma_num_x: u32 = @max(@as(u32, @round(@as(f32, @floatFromInt(luma_long_side * width)) / long_side)), 1);
-    const luma_num_y: u32 = @max(@as(u32, @round(@as(f32, @floatFromInt(luma_long_side * height)) / long_side)), 1);
+    const luma_num_x: u32 = @round(@max(@as(f32, @floatFromInt(luma_long_side * width)) / long_side, 1));
+    const luma_num_y: u32 = @round(@max(@as(f32, @floatFromInt(luma_long_side * height)) / long_side, 1));
 
     const storage = try scratch.alloc(f32, 4 * n_pixels);
     defer scratch.free(storage);
