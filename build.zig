@@ -39,7 +39,12 @@ pub fn build(b: *std.Build) void {
                 .optimize = mode,
                 .imports = &.{.{
                     .name = "thumbhash",
-                    .module = b.createModule(.{ .root_source_file = b.path("thumbhash.zig"), .target = target, .optimize = mode }),
+                    .module = b.createModule(.{
+                        .root_source_file = b.path("thumbhash.zig"),
+                        .target = target,
+                        .optimize = mode,
+                        .imports = &.{.{ .name = "options", .module = options.createModule() }},
+                    }),
                 }},
             }),
         });
