@@ -1,6 +1,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const testing = std.testing;
+const Smith = testing.Smith;
 
 const thumbhash = @import("thumbhash");
 
@@ -180,4 +181,47 @@ fn hashToEverything(gpa: Allocator, hash: thumbhash.Hash) !void {
 test "nothing leaks when an allocation fails" {
     const hash = try expectedHash(fixtures[0]);
     try testing.checkAllAllocationFailures(testing.allocator, hashToEverything, .{hash});
+}
+
+// Fuzzing. `zig build test` runs each of these once. To keep going: zig build test --fuzz -Doptimize=ReleaseSafe
+
+test "fuzz hashes" {
+    try testing.fuzz({}, fuzzHash, .{});
+}
+
+/// Hashes can come from anywhere, so any bytes have to either be rejected or decode safely.
+fn fuzzHash(_: void, smith: *Smith) !void {
+    const gpa = testing.allocator;
+    var buf: [thumbhash.max_hash_len + 5]u8 = undefined;
+    const bytes = buf[0..smith.slice(&buf)];
+    const hash = thumbhash.Hash.fromSlice(bytes) catch |err| return testing.expectEqual(thumbhash.Error.BadHash, err);
+
+    try hashToEverything(gpa, hash);
+    for (thumbhash.averageRGBAHash(hash)) |channel| try testing.expect(channel >= 0 and channel <= 1);
+    const ratio = thumbhash.aspectRatioHash(hash);
+    try testing.expect(ratio >= 1.0 / 7.0 and ratio <= 7);
+}
+
+test "fuzz images" {
+    try testing.fuzz({}, fuzzImage, .{});
+}
+
+/// Every valid image has to give a hash that we accept ourselves.
+fn fuzzImage(_: void, smith: *Smith) !void {
+    const gpa = testing.allocator;
+    const width = smith.valueRangeAtMost(u32, 1, 100);
+    const height = smith.valueRangeAtMost(u32, 1, 100);
+
+    // A few pixels repeated, since fuzzing all 10,000 would be slow
+    var tile: [16][4]u8 = undefined;
+    smith.bytes(@ptrCast(&tile));
+    const tile_len = smith.valueRangeAtMost(u32, 1, tile.len);
+
+    const pixels = try gpa.alloc([4]u8, width * height);
+    defer gpa.free(pixels);
+    for (pixels, 0..) |*pixel, i| pixel.* = tile[i % tile_len];
+
+    const hash = try thumbhash.encodeRGBA(gpa, width, height, @ptrCast(pixels));
+    _ = try thumbhash.Hash.fromSlice(hash.slice());
+    try hashToEverything(gpa, hash);
 }
