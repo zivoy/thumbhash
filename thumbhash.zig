@@ -20,6 +20,19 @@ pub const Image = struct {
     pub fn toPng(self: *const Image, gpa: Allocator) Error![]const u8 {
         return rgbaToPng(gpa, self.width, self.height, self.rgba);
     }
+
+    /// PNG data URL, for an `<img src>`
+    pub fn toDataUrl(self: *const Image, gpa: Allocator) Error![]const u8 {
+        const png = try self.toPng(gpa);
+        defer gpa.free(png);
+
+        const prefix = "data:image/png;base64,";
+        const encoder = std.base64.standard.Encoder;
+        const url = try gpa.alloc(u8, prefix.len + encoder.calcSize(png.len));
+        @memcpy(url[0..prefix.len], prefix);
+        _ = encoder.encode(url[prefix.len..], png);
+        return url;
+    }
 };
 
 pub const Hash = struct {
@@ -85,6 +98,13 @@ pub const Hash = struct {
         var bytes: [max_hash_len]u8 = undefined;
         decoder.decode(bytes[0..len], unpadded) catch return Error.BadHash;
         return fromSlice(bytes[0..len]);
+    }
+
+    /// Decodes to a PNG data URL, for an `<img src>`
+    pub fn toDataUrl(self: *const Hash, gpa: Allocator) Error![]const u8 {
+        var image = try decodeRGBAHash(gpa, self.*);
+        defer image.deinit(gpa);
+        return image.toDataUrl(gpa);
     }
 
     /// Luma frequencies in x and y, before the minimum of 3. Their ratio is the aspect ratio.
