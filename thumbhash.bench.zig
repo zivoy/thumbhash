@@ -21,7 +21,8 @@ pub fn main(init: std.process.Init) !void {
     // Same setup as a caller with a fixed buffer, so the allocator isn't what gets measured
     var fixed: std.heap.FixedBufferAllocator = .init(try arena.alloc(u8, 1 << 20));
 
-    std.debug.print("\n{t}\n{s:<24}{s:>12}{s:>12}{s:>12}\n", .{ builtin.mode, "", "encode", "decode", "data URL" });
+    var cpu_buffer: [4096]u8 = undefined;
+    std.debug.print("\n{t}, {s}\n{s:<24}{s:>12}{s:>12}{s:>12}\n", .{ builtin.mode, cpuName(init.io, &cpu_buffer), "", "encode", "decode", "data URL" });
     for (images) |image| {
         const rgba = try noisyGradient(arena, image);
         const hash = try thumbhash.encodeRGBA(arena, image.width, image.height, rgba);
@@ -35,6 +36,23 @@ pub fn main(init: std.process.Init) !void {
         }) |ns| std.debug.print("{d:>9.1} us", .{@as(f64, @floatFromInt(ns)) / std.time.ns_per_us});
         std.debug.print("\n", .{});
     }
+}
+
+fn cpuName(io: Io, buffer: []u8) []const u8 {
+    return linuxCpuName(io, buffer) catch null orelse builtin.cpu.model.name;
+}
+
+fn linuxCpuName(io: Io, buffer: []u8) !?[]const u8 {
+    if (builtin.os.tag != .linux) return null;
+
+    const file = try Io.Dir.cwd().openFile(io, "/proc/cpuinfo", .{});
+    defer file.close(io);
+    var reader = file.readerStreaming(io, buffer); // /proc files say they are empty, so they can't be read by size
+    while (try reader.interface.takeDelimiter('\n')) |line| {
+        const value = std.mem.cutPrefix(u8, line, "model name") orelse continue;
+        return std.mem.trim(u8, value, "\t :");
+    }
+    return null;
 }
 
 fn encode(gpa: Allocator, image: Image, rgba: []const u8) !thumbhash.Hash {
