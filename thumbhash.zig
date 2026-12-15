@@ -204,7 +204,7 @@ pub fn encodeRGBA(scratch: Allocator, width: u32, height: u32, rgba: []const u8)
     const encoded_luma = encodeChannel(channel_luma, width, height, @max(3, luma_num_x), @max(3, luma_num_y), &cos_x, &cos_y);
     const encoded_chroma_yb = encodeChannel(channel_chroma_yb, width, height, 3, 3, &cos_x, &cos_y);
     const encoded_chroma_rg = encodeChannel(channel_chroma_rg, width, height, 3, 3, &cos_x, &cos_y);
-    const encoded_alpha = if (has_alpha) encodeChannel(channel_alpha, width, height, 3, 3, &cos_x, &cos_y) else null;
+    const encoded_alpha = if (has_alpha) encodeChannel(channel_alpha, width, height, 5, 5, &cos_x, &cos_y) else null;
 
     const is_landscape = width > height;
     const header: Hash.Header = .{
