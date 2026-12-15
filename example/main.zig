@@ -24,14 +24,6 @@ pub fn main(init: std.process.Init) !void {
     var decoded = try thumbhash.decodeRGBAHash(allocator, d_hash);
     defer decoded.deinit(allocator);
 
-    const placeholder: zstbi.Image = .{
-        .data = decoded.rgba,
-        .width = decoded.width,
-        .height = decoded.height,
-        .num_components = 4,
-        .bytes_per_component = 1,
-        .bytes_per_row = decoded.width * 4,
-        .is_hdr = false,
-    };
-    try placeholder.writeToFile("output.png", .png);
+    const png = try decoded.toPng(allocator);
+    try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = "output.png", .data = png });
 }

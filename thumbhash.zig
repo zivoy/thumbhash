@@ -16,6 +16,10 @@ pub const Image = struct {
         gpa.free(self.rgba);
         self.* = undefined;
     }
+
+    pub fn toPng(self: *const Image, gpa: Allocator) Error![]const u8 {
+        return rgbaToPng(gpa, self.width, self.height, self.rgba);
+    }
 };
 
 pub const Hash = struct {
@@ -518,3 +522,59 @@ const quantizer_chroma_ac_scale = Quantizer(@FieldType(Hash.Header, "chroma_yb_a
 const quantizer_alpha = Quantizer(@FieldType(Hash.Alpha, "average"), 15, 0);
 /// 0..1, each AC value after encodeChannel's normalisation
 const quantizer_ac = Quantizer(u4, 15, 0);
+
+// png
+
+fn rgbaToPng(gpa: Allocator, width: u32, height: u32, rgba: []const u8) Error![]u8 {
+    if (width == 0 or height == 0) return Error.BadInput;
+    if (@as(u128, width) * height * 4 != rgba.len) return Error.BadInput;
+
+    var out: Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    writePng(&out.writer, width, height, rgba) catch return Error.OutOfMemory;
+    return out.toOwnedSlice();
+}
+
+fn writePng(out: *Io.Writer, width: u32, height: u32, rgba: []const u8) Io.Writer.Error!void {
+    try out.writeAll("\x89PNG\r\n\x1a\n");
+
+    const ihdr = try beginChunk(out, "IHDR");
+    try out.writeInt(u32, width, .big);
+    try out.writeInt(u32, height, .big);
+    try out.writeAll(&.{
+        8, // bits per channel
+        6, // RGBA
+        0, // deflate
+        0, // standard filters
+        0, // not interlaced
+    });
+    try endChunk(out, ihdr);
+
+    const idat = try beginChunk(out, "IDAT");
+    var buffer: [decoded_long_side * (1 + decoded_long_side * 4)]u8 = undefined; // fits a decoded image in one block
+    var zlib: std.compress.flate.Compress.Raw = try .init(out, &buffer, .zlib);
+    const row_len = rgba.len / height;
+    var rows = std.mem.window(u8, rgba, row_len, row_len);
+    while (rows.next()) |row| {
+        try zlib.writer.writeByte(0); // no filter
+        try zlib.writer.writeAll(row);
+    }
+    try zlib.finish();
+    try endChunk(out, idat);
+
+    try endChunk(out, try beginChunk(out, "IEND"));
+}
+
+/// Returns where the chunk starts, for endChunk.
+fn beginChunk(out: *Io.Writer, name: *const [4]u8) Io.Writer.Error!usize {
+    const start = out.end;
+    try out.writeInt(u32, 0, .big); // length, filled in by endChunk
+    try out.writeAll(name);
+    return start;
+}
+
+fn endChunk(out: *Io.Writer, start: usize) Io.Writer.Error!void {
+    const chunk = out.buffered()[start..];
+    std.mem.writeInt(u32, chunk[0..4], @intCast(chunk.len - 8), .big);
+    try out.writeInt(u32, std.hash.Crc32.hash(chunk[4..]), .big);
+}
