@@ -15,7 +15,7 @@ A hash is 17 to 25 bytes, and keeps the average color, the aspect ratio, and tra
 const thumbhash = @import("thumbhash");
 
 // width and height have to be 100 or less
-const hash = try thumbhash.encodeRGBA(gpa, width, height, rgba);
+const hash = try thumbhash.encodeRGBA(arena, width, height, rgba);
 
 var buf: [thumbhash.max_base64_len]u8 = undefined;
 const text = hash.toBase64(&buf);
