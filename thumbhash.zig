@@ -104,7 +104,7 @@ pub const Hash = struct {
 
     /// Decodes to a PNG data URL, for an `<img src>`
     pub fn toDataUrl(self: *const Hash, gpa: Allocator, scratch: Allocator) Error![]const u8 {
-        var image = try decodeRGBAHash(scratch, self.*);
+        var image = try self.decodeRGBA(scratch);
         defer image.deinit(scratch);
         return image.toDataUrl(gpa, scratch);
     }
@@ -169,13 +169,13 @@ pub const Hash = struct {
     }
 
     pub fn decodeRGBA(self: *const Hash, gpa: Allocator) error{OutOfMemory}!Image {
-        return decodeRGBAHash(gpa, self.*);
+        return decodeRGBAHash(gpa, self);
     }
     pub fn averageRGBA(self: *const Hash) [4]f32 {
-        return averageRGBAHash(self.*);
+        return averageRGBAHash(self);
     }
     pub fn aspectRatio(self: *const Hash) f32 {
-        return aspectRatioHash(self.*);
+        return aspectRatioHash(self);
     }
 };
 
@@ -305,7 +305,7 @@ pub fn decodeRGBA(gpa: Allocator, bytes: []const u8) Error!Image {
     return decodeRGBAHash(gpa, hash);
 }
 
-fn decodeRGBAHash(gpa: Allocator, hash: Hash) error{OutOfMemory}!Image {
+fn decodeRGBAHash(gpa: Allocator, hash: *const Hash) error{OutOfMemory}!Image {
     const header = hash.header();
     const num_x, const num_y = hash.lumaSize();
 
@@ -386,7 +386,7 @@ pub fn averageRGBA(bytes: []const u8) Error![4]f32 {
     const hash = try Hash.fromSlice(bytes);
     return averageRGBAHash(hash);
 }
-fn averageRGBAHash(hash: Hash) [4]f32 {
+fn averageRGBAHash(hash: *const Hash) [4]f32 {
     const header = hash.header();
 
     const r, const g, const b = lpqToRGB(
@@ -405,7 +405,7 @@ pub fn aspectRatio(bytes: []const u8) Error!f32 {
     const hash = try Hash.fromSlice(bytes);
     return aspectRatioHash(hash);
 }
-fn aspectRatioHash(hash: Hash) f32 {
+fn aspectRatioHash(hash: *const Hash) f32 {
     const num_x, const num_y = hash.lumaSize();
     return @as(f32, @floatFromInt(num_x)) / @as(f32, @floatFromInt(num_y));
 }
@@ -628,8 +628,8 @@ fn fuzzHash(_: void, smith: *std.testing.Smith) !void {
 
     const url = try hash.toDataUrl(gpa, gpa);
     gpa.free(url);
-    for (averageRGBAHash(hash)) |channel| try std.testing.expect(channel >= 0 and channel <= 1);
-    const ratio = aspectRatioHash(hash);
+    for (hash.averageRGBA()) |channel| try std.testing.expect(channel >= 0 and channel <= 1);
+    const ratio = hash.aspectRatio();
     try std.testing.expect(ratio >= 1.0 / 7.0 and ratio <= 7);
 }
 
