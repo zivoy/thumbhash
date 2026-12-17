@@ -31,7 +31,7 @@ pub fn main(init: std.process.Init) !void {
         std.debug.print("{s:<24}", .{try std.mem.print(&label, "{s} {d}x{d}", .{ image.name, image.width, image.height })});
         for ([_]u64{
             try measure(init.io, &fixed, encode, .{ image, rgba }),
-            try measure(init.io, &fixed, thumbhash.decodeRGBAHash, .{hash}),
+            try measure(init.io, &fixed, decodeRGBA, .{hash}),
             try measure(init.io, &fixed, toDataUrl, .{hash}),
         }) |ns| {
             std.debug.print("{s:>12}", .{try std.mem.print(&label, "{f}", .{Io.Duration.fromNanoseconds(ns)})});
@@ -63,6 +63,10 @@ fn encode(gpa: Allocator, image: Image, rgba: []const u8) !thumbhash.Hash {
 
 fn toDataUrl(gpa: Allocator, hash: thumbhash.Hash) ![]const u8 {
     return hash.toDataUrl(gpa, gpa);
+}
+
+fn decodeRGBA(gpa: Allocator, hash: thumbhash.Hash) !thumbhash.Image {
+    return hash.decodeRGBA(gpa);
 }
 
 /// Median nanoseconds per call

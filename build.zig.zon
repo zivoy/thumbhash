@@ -1,7 +1,7 @@
 .{
     .name = .thumbhash,
 
-    .version = "0.0.1",
+    .version = "0.1.0",
     .fingerprint = 0x517c47f89cae1ad4,
 
     .minimum_zig_version = "0.17.1",

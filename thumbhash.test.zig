@@ -175,7 +175,7 @@ test "toDataUrl" {
 }
 
 fn hashToEverything(gpa: Allocator, hash: thumbhash.Hash) !void {
-    var image = try thumbhash.decodeRGBAHash(gpa, hash);
+    var image = try hash.decodeRGBA(gpa);
     defer image.deinit(gpa);
     const url = try image.toDataUrl(gpa, gpa);
     defer gpa.free(url);

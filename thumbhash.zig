@@ -167,6 +167,16 @@ pub const Hash = struct {
         const start: u32 = if (self.header().has_alpha) 6 else 5;
         return .{ .bytes = self.buf[start..self.len] };
     }
+
+    pub fn decodeRGBA(self: *const Hash, gpa: Allocator) error{OutOfMemory}!Image {
+        return decodeRGBAHash(gpa, self.*);
+    }
+    pub fn averageRGBA(self: *const Hash) [4]f32 {
+        return averageRGBAHash(self.*);
+    }
+    pub fn aspectRatio(self: *const Hash) f32 {
+        return aspectRatioHash(self.*);
+    }
 };
 
 fn acCoefficientCount(num_x: u32, num_y: u32) u32 {
@@ -295,7 +305,7 @@ pub fn decodeRGBA(gpa: Allocator, bytes: []const u8) Error!Image {
     return decodeRGBAHash(gpa, hash);
 }
 
-pub fn decodeRGBAHash(gpa: Allocator, hash: Hash) error{OutOfMemory}!Image {
+fn decodeRGBAHash(gpa: Allocator, hash: Hash) error{OutOfMemory}!Image {
     const header = hash.header();
     const num_x, const num_y = hash.lumaSize();
 
@@ -376,7 +386,7 @@ pub fn averageRGBA(bytes: []const u8) Error![4]f32 {
     const hash = try Hash.fromSlice(bytes);
     return averageRGBAHash(hash);
 }
-pub fn averageRGBAHash(hash: Hash) [4]f32 {
+fn averageRGBAHash(hash: Hash) [4]f32 {
     const header = hash.header();
 
     const r, const g, const b = lpqToRGB(
@@ -395,7 +405,7 @@ pub fn aspectRatio(bytes: []const u8) Error!f32 {
     const hash = try Hash.fromSlice(bytes);
     return aspectRatioHash(hash);
 }
-pub fn aspectRatioHash(hash: Hash) f32 {
+fn aspectRatioHash(hash: Hash) f32 {
     const num_x, const num_y = hash.lumaSize();
     return @as(f32, @floatFromInt(num_x)) / @as(f32, @floatFromInt(num_y));
 }

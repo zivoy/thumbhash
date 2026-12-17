@@ -21,7 +21,7 @@ pub fn main(init: std.process.Init) !void {
     //
 
     const d_hash = try thumbhash.Hash.fromBase64(base64_hash);
-    var decoded = try thumbhash.decodeRGBAHash(allocator, d_hash);
+    var decoded = try d_hash.decodeRGBA(allocator);
     defer decoded.deinit(allocator);
 
     const png = try decoded.toPng(allocator);
