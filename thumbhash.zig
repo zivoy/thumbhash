@@ -302,7 +302,7 @@ pub fn encodeRGBA(scratch: Allocator, width: u32, height: u32, rgba: []const u8)
 /// too short.
 pub fn decodeRGBA(gpa: Allocator, bytes: []const u8) Error!Image {
     const hash = try Hash.fromSlice(bytes);
-    return decodeRGBAHash(gpa, hash);
+    return decodeRGBAHash(gpa, &hash);
 }
 
 fn decodeRGBAHash(gpa: Allocator, hash: *const Hash) error{OutOfMemory}!Image {
@@ -384,7 +384,7 @@ fn decodeRGBAHash(gpa: Allocator, hash: *const Hash) error{OutOfMemory}!Image {
 /// An error will be returned if the input is too short.
 pub fn averageRGBA(bytes: []const u8) Error![4]f32 {
     const hash = try Hash.fromSlice(bytes);
-    return averageRGBAHash(hash);
+    return averageRGBAHash(&hash);
 }
 fn averageRGBAHash(hash: *const Hash) [4]f32 {
     const header = hash.header();
@@ -403,7 +403,7 @@ fn averageRGBAHash(hash: *const Hash) [4]f32 {
 /// An error will be returned if the input is too short.
 pub fn aspectRatio(bytes: []const u8) Error!f32 {
     const hash = try Hash.fromSlice(bytes);
-    return aspectRatioHash(hash);
+    return aspectRatioHash(&hash);
 }
 fn aspectRatioHash(hash: *const Hash) f32 {
     const num_x, const num_y = hash.lumaSize();
