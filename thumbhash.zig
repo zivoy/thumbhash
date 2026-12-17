@@ -41,7 +41,7 @@ pub const Hash = struct {
     buf: [max_hash_len]u8,
     len: u8, // 17..max_hash_len
 
-    pub const Header = packed struct(u40) {
+    const Header = packed struct(u40) {
         /// l_dc
         luma_average: u6,
         /// p_dc
@@ -62,12 +62,12 @@ pub const Hash = struct {
         orientation: enum(u1) { portrait, landscape },
     };
 
-    pub const Alpha = packed struct(u8) {
+    const Alpha = packed struct(u8) {
         average: u4,
         ac_scale: u4,
     };
 
-    pub const Prefix = packed union {
+    const Prefix = packed union {
         without_alpha: packed struct(u48) { header: Header, ac_first: u8 },
         with_alpha: packed struct(u48) { header: Header, alpha: Alpha },
     };
@@ -75,13 +75,13 @@ pub const Hash = struct {
     pub fn slice(self: *const Hash) []const u8 {
         return self.buf[0..self.len];
     }
-    pub fn header(self: *const Hash) Header {
+    fn header(self: *const Hash) Header {
         return @bitCast(std.mem.readInt(u40, self.buf[0..5], .little));
     }
-    pub fn prefix(self: *const Hash) Prefix {
+    fn prefix(self: *const Hash) Prefix {
         return @bitCast(std.mem.readInt(u48, self.buf[0..6], .little));
     }
-    pub fn alpha(self: *const Hash) ?Alpha {
+    fn alpha(self: *const Hash) ?Alpha {
         const p = self.prefix();
         if (p.with_alpha.header.has_alpha) return p.with_alpha.alpha;
         return null;
@@ -118,7 +118,7 @@ pub const Hash = struct {
             .portrait => .{ head.luma_short_side, long_side },
         };
     }
-    pub fn acCount(self: *const Hash) u32 {
+    fn acCount(self: *const Hash) u32 {
         const num_x, const num_y = self.lumaSize();
         const alpha_count = if (self.header().has_alpha) acCoefficientCount(5, 5) else 0;
         return acCoefficientCount(@max(3, num_x), @max(3, num_y)) + 2 * acCoefficientCount(3, 3) + alpha_count;
@@ -137,7 +137,7 @@ pub const Hash = struct {
     }
 
     /// AC nibbles in order (L, then P, Q, A), low nibble first
-    pub const AcNibbleReader = struct {
+    const AcNibbleReader = struct {
         bytes: []const u8,
         count: u32 = 0,
 
@@ -148,7 +148,7 @@ pub const Hash = struct {
         }
     };
 
-    pub const AcNibbleWriter = struct {
+    const AcNibbleWriter = struct {
         bytes: []u8,
         count: u32 = 0,
 
@@ -163,7 +163,7 @@ pub const Hash = struct {
         }
     };
 
-    pub fn ac(self: *const Hash) AcNibbleReader {
+    fn ac(self: *const Hash) AcNibbleReader {
         const start: u32 = if (self.header().has_alpha) 6 else 5;
         return .{ .bytes = self.buf[start..self.len] };
     }
